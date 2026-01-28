@@ -2,6 +2,7 @@
 
 import { cn } from '@/lib/utils'
 import { Check, CheckCheck, Loader2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import type { Message } from '@/types'
 
 interface MessageBubbleProps {
@@ -30,18 +31,31 @@ export function MessageBubble({ message, isOwn }: MessageBubbleProps) {
     }
   }
 
-  // Display content or a neutral placeholder while decrypting
-  const isDecrypting = message.content === undefined
-  const isDecryptError = message.content === '[Unable to decrypt]'
-  
-  let displayContent = ''
-  if (isDecrypting) {
-    displayContent = ''
-  } else if (isDecryptError) {
-    displayContent = 'Unable to decrypt message'
-  } else {
-    displayContent = message.content
-  }
+  // Local cache to avoid flicker if store briefly clears content
+  const lastGoodRef = useRef<string | undefined>(undefined)
+  const [displayContent, setDisplayContent] = useState<string | null>(null)
+
+  useEffect(() => {
+    // If we have a plaintext (not the error marker), cache it
+    if (message.content && message.content !== '[Unable to decrypt]') {
+      lastGoodRef.current = message.content
+      setDisplayContent(message.content)
+      return
+    }
+
+    // If content is the error marker, show it (do not override cached good content)
+    if (message.content === '[Unable to decrypt]') {
+      setDisplayContent('Unable to decrypt message')
+      return
+    }
+
+    // message.content is undefined: fall back to cached content if available
+    if (lastGoodRef.current !== undefined) {
+      setDisplayContent(lastGoodRef.current)
+    } else {
+      setDisplayContent(null)
+    }
+  }, [message.content])
 
   return (
     <div
@@ -58,7 +72,7 @@ export function MessageBubble({ message, isOwn }: MessageBubbleProps) {
             : 'bg-card border rounded-bl-md'
         )}
       >
-        {isDecrypting ? (
+        {displayContent === null ? (
           <div className="flex items-center gap-2 text-sm">
             <Loader2 className="w-3 h-3 animate-spin" />
             <span className="italic opacity-70">Decrypting...</span>
@@ -66,7 +80,7 @@ export function MessageBubble({ message, isOwn }: MessageBubbleProps) {
         ) : (
           <p className={cn(
             "text-sm whitespace-pre-wrap break-words",
-            isDecryptError && "italic opacity-70"
+            message.content === '[Unable to decrypt]' && "italic opacity-70"
           )}>{displayContent}</p>
         )}
         <div
