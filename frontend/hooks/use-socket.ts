@@ -84,11 +84,10 @@ export function useSocket() {
     }) => {
       // Check if this is a response to our optimistic message
       if (data.senderId === user.id) {
-        // Find temp message by matching senderId and approximate time
+        // Prefer matching temp message by encryptedContent (more reliable than timestamp)
         const conversationMessages = messages[data.conversationId] || []
         const tempMessage = conversationMessages.find(
-          (m) => m.id < 0 && m.senderId === user.id && 
-          Math.abs(new Date(m.createdAt).getTime() - new Date(data.createdAt).getTime()) < 5000
+          (m) => m.id < 0 && m.senderId === user.id && m.encryptedContent === data.encryptedContent
         )
 
         if (tempMessage) {
@@ -106,8 +105,30 @@ export function useSocket() {
             readAt: null,
             content: tempMessage.content, // Preserve plaintext
           }
-          
+
           replaceTempMessage(data.conversationId, tempMessage.id, realMessage)
+          return
+        }
+
+        // Fallback: match by nearby timestamp if encryptedContent didn't match
+        const fallbackTemp = conversationMessages.find(
+          (m) => m.id < 0 && m.senderId === user.id && Math.abs(new Date(m.createdAt).getTime() - new Date(data.createdAt).getTime()) < 5000
+        )
+        if (fallbackTemp) {
+          const realMessage: Message = {
+            id: data.id,
+            conversationId: data.conversationId,
+            senderId: data.senderId,
+            encryptedContent: data.encryptedContent,
+            encryptedKey: data.encryptedKey,
+            iv: data.iv,
+            status: data.status,
+            createdAt: data.createdAt,
+            deliveredAt: null,
+            readAt: null,
+            content: fallbackTemp.content,
+          }
+          replaceTempMessage(data.conversationId, fallbackTemp.id, realMessage)
           return
         }
       }
