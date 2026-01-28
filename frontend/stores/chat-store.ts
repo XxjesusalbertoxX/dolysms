@@ -113,9 +113,17 @@ export const useChatStore = create<ChatState>((set) => ({
       return {
         messages: {
           ...state.messages,
-          [conversationId]: existingMessages.map((m) =>
-            m.id === messageId ? { ...m, ...updates } : m
-          ),
+          [conversationId]: existingMessages.map((m) => {
+            if (m.id !== messageId) return m
+
+            // If attempting to set content but we already have decrypted content, skip overwriting it
+            if (updates.content !== undefined && m.content !== undefined) {
+              const { content, ...rest } = updates as Partial<Message>
+              return { ...m, ...rest }
+            }
+
+            return { ...m, ...updates }
+          }),
         },
       }
     }),

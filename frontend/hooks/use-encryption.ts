@@ -70,12 +70,15 @@ export function useEncryption() {
         }
 
         try {
+          // Decrypt and update only if still undisclosed
           const content = await decryptMessage(
             message.encryptedContent,
             message.encryptedKey,
             message.iv,
             privateKey
           )
+
+          // updateMessage will guard against overwriting newer content
           updateMessage(conversationId, message.id, { content })
         } catch (error) {
           console.error(`Failed to decrypt message ${message.id}:`, error)

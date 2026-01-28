@@ -30,8 +30,15 @@ export function MessageBubble({ message, isOwn }: MessageBubbleProps) {
     }
   }
 
-  // Display content or encrypted placeholder
-  const displayContent = message.content ?? '[Encrypted message]'
+  // Display content or a neutral placeholder while decrypting
+  let displayContent = ''
+  if (message.content === undefined) {
+    displayContent = 'Decrypting...'
+  } else if (message.content === '[Unable to decrypt]') {
+    displayContent = 'Unable to decrypt message'
+  } else {
+    displayContent = message.content
+  }
 
   return (
     <div

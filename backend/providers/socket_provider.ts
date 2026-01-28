@@ -1,5 +1,6 @@
 import type { ApplicationService } from '@adonisjs/core/types'
 import { Server, Socket } from 'socket.io'
+import { Secret } from '@adonisjs/core/helpers'
 import User from '#models/user'
 import MessageService from '#services/message_service'
 import ConversationService from '#services/conversation_service'
@@ -96,23 +97,89 @@ export default class SocketProvider {
 
     // Authentication middleware
     this.io.use(async (socket: TypedSocket, next: (err?: Error) => void) => {
+      // Log handshake summary to help debug authentication from clients
       try {
-        const token = socket.handshake.auth.token || socket.handshake.headers.authorization
+        const authKeys = socket.handshake?.auth ? Object.keys(socket.handshake.auth) : []
+        const headerKeys = socket.handshake?.headers ? Object.keys(socket.handshake.headers) : []
+        console.log('Socket handshake incoming', { authKeys, headerKeys })
+      } catch (e) {
+        console.error('Failed to log handshake summary', e)
+      }
+      try {
+        // Be defensive about token shape coming from the client handshake
+        const rawToken = socket.handshake?.auth?.token ?? socket.handshake?.headers?.authorization
 
-        if (!token) {
+        // If no token in auth or headers, try reading cookie header (httpOnly cookie set by frontend)
+        let rawCookieToken: string | undefined
+        if (!rawToken && typeof socket.handshake?.headers?.cookie === 'string') {
+          const cookieHeader = socket.handshake.headers.cookie
+          const match = cookieHeader.match(/(?:^|;)\s*auth_token=([^;]+)/)
+          if (match) rawCookieToken = decodeURIComponent(match[1])
+        }
+
+        if (!rawToken && !rawCookieToken) {
+          console.error('Socket auth error: no token provided in handshake or cookie', {
+            auth: socket.handshake?.auth,
+            headers: socket.handshake?.headers && Object.keys(socket.handshake.headers),
+          })
           return next(new Error('Authentication required'))
         }
 
-        const tokenValue = token.replace('Bearer ', '')
-        const accessToken = await User.accessTokens.verify(tokenValue)
+        // Normalize token to a string value
+        let tokenValue: string
+        if (rawToken && typeof rawToken === 'string') {
+          tokenValue = rawToken.replace('Bearer ', '')
+        } else if (rawToken && typeof rawToken === 'object' && rawToken !== null && typeof (rawToken as any).token === 'string') {
+          tokenValue = (rawToken as any).token.replace('Bearer ', '')
+        } else if (rawCookieToken) {
+          tokenValue = rawCookieToken
+        } else {
+          tokenValue = String(rawToken)
+        }
+
+        // Log token shape for debugging (mask value)
+        try {
+          const masked = typeof tokenValue === 'string' ? `${tokenValue.slice(0, 6)}...` : typeof tokenValue
+          console.debug('Socket auth: verifying token shape', { token: masked })
+        } catch {}
+
+        // Verify access token (Adonis expects a Secret-like object with a `release()` method)
+        // If tokenValue is a plain string, wrap it into a minimal Secret-compatible object.
+        let secretToken: any = tokenValue
+        if (typeof tokenValue === 'string') {
+          secretToken = new Secret(tokenValue)
+        }
+
+        // Log the released token string for debugging (masked)
+        try {
+          const released = typeof secretToken?.release === 'function' ? secretToken.release() : String(secretToken)
+          console.debug('Socket auth: released token snippet', released.slice ? `${released.slice(0, 12)}...` : String(typeof released))
+        } catch (e) {
+          console.error('Socket auth: failed to release token for debug', e)
+        }
+
+        let accessToken: any
+        try {
+          accessToken = await (User.accessTokens.verify as any)(secretToken)
+        } catch (err) {
+          console.error('Socket auth error: verify threw error', err)
+          return next(new Error('Authentication failed'))
+        }
 
         if (!accessToken) {
+          console.error('Socket auth error: access token verification returned null', { tokenType: typeof tokenValue })
+          return next(new Error('Invalid token'))
+        }
+
+        if (!accessToken) {
+          console.error('Socket auth error: invalid token')
           return next(new Error('Invalid token'))
         }
 
         // Get user from database
         const user = await User.find(accessToken.tokenableId)
         if (!user) {
+          console.error('Socket auth error: user not found for tokenableId', accessToken.tokenableId)
           return next(new Error('User not found'))
         }
 

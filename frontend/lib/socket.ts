@@ -56,6 +56,11 @@ export function connectSocket(token: string): TypedSocket {
     return socket
   }
 
+  try {
+    const masked = token?.slice ? `${token.slice(0, 6)}...` : String(typeof token)
+    console.debug('Connecting socket to', BACKEND_URL, 'with token', masked)
+  } catch {}
+
   socket = io(BACKEND_URL, {
     auth: { token },
     transports: ['websocket', 'polling'],

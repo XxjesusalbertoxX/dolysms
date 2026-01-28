@@ -82,8 +82,9 @@ export function useSocket() {
       status: 'sent' | 'delivered' | 'read'
       createdAt: string
     }) => {
-      // Decrypt message if it's for us
+      // Decrypt message before adding to store to avoid rendering ciphertext
       let content: string | undefined
+
       try {
         if (data.senderId !== user.id) {
           content = await decryptMessage(
@@ -98,6 +99,10 @@ export function useSocket() {
             messageId: data.id,
             conversationId: data.conversationId,
           })
+        } else {
+          // For messages we sent, we don't have the plaintext here. Leave content undefined.
+          // The sending flow should optimistically add the plaintext locally.
+          content = undefined
         }
       } catch (error) {
         console.error('Failed to decrypt message:', error)
