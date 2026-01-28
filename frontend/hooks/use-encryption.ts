@@ -1,0 +1,95 @@
+'use client'
+
+import { useCallback } from 'react'
+import { useChatStore } from '@/stores/chat-store'
+import { encryptMessage, decryptMessage } from '@/lib/crypto'
+import type { Message } from '@/types'
+
+export function useEncryption() {
+  const { privateKey, activeConversation, messages, updateMessage } = useChatStore()
+
+  // Encrypt a message for the active conversation
+  const encrypt = useCallback(
+    async (plainText: string): Promise<{ encryptedContent: string; encryptedKey: string; iv: string } | null> => {
+      if (!activeConversation?.otherParticipant.publicKey) {
+        console.error('No public key available for recipient')
+        return null
+      }
+
+      try {
+        return await encryptMessage(plainText, activeConversation.otherParticipant.publicKey)
+      } catch (error) {
+        console.error('Failed to encrypt message:', error)
+        return null
+      }
+    },
+    [activeConversation]
+  )
+
+  // Decrypt a message
+  const decrypt = useCallback(
+    async (message: Message): Promise<string | null> => {
+      if (!privateKey) {
+        console.error('No private key available')
+        return null
+      }
+
+      try {
+        const content = await decryptMessage(
+          message.encryptedContent,
+          message.encryptedKey,
+          message.iv,
+          privateKey
+        )
+        return content
+      } catch (error) {
+        console.error('Failed to decrypt message:', error)
+        return null
+      }
+    },
+    [privateKey]
+  )
+
+  // Decrypt all messages in a conversation that haven't been decrypted yet
+  const decryptConversationMessages = useCallback(
+    async (conversationId: number) => {
+      if (!privateKey) return
+
+      const conversationMessages = messages[conversationId] || []
+      const userId = useChatStore.getState().user?.id
+
+      for (const message of conversationMessages) {
+        // Skip if already decrypted or if we sent it (we don't store our own plaintext)
+        if (message.content !== undefined) continue
+
+        // Only decrypt messages we received
+        if (message.senderId === userId) {
+          // For our own messages, we can't decrypt them (encrypted with recipient's key)
+          // We'd need to store the plaintext separately or re-encrypt for ourselves
+          continue
+        }
+
+        try {
+          const content = await decryptMessage(
+            message.encryptedContent,
+            message.encryptedKey,
+            message.iv,
+            privateKey
+          )
+          updateMessage(conversationId, message.id, { content })
+        } catch (error) {
+          console.error(`Failed to decrypt message ${message.id}:`, error)
+          updateMessage(conversationId, message.id, { content: '[Unable to decrypt]' })
+        }
+      }
+    },
+    [privateKey, messages, updateMessage]
+  )
+
+  return {
+    encrypt,
+    decrypt,
+    decryptConversationMessages,
+    hasPrivateKey: !!privateKey,
+  }
+}
