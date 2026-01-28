@@ -74,8 +74,9 @@ export function useEncryption() {
 
         try {
           startDecrypting(message.id)
-          
+
           // Decrypt and update only if still undisclosed
+          console.debug('[encryption] decryptConversationMessages start', { conversationId, messageId: message.id })
           const content = await decryptMessage(
             message.encryptedContent,
             message.encryptedKey,
@@ -85,6 +86,7 @@ export function useEncryption() {
 
           // updateMessage will guard against overwriting newer content
           updateMessage(conversationId, message.id, { content })
+          console.debug('[encryption] decryptConversationMessages done', { conversationId, messageId: message.id })
         } catch (error) {
           console.error(`Failed to decrypt message ${message.id}:`, error)
           updateMessage(conversationId, message.id, { content: '[Unable to decrypt]' })

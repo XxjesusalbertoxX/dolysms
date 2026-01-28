@@ -146,6 +146,14 @@ export const useChatStore = create<ChatState>((set) => ({
       // Sort by createdAt ascending
       result.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
 
+      // Debug trace: list of ids and whether they have content
+      try {
+        console.debug('[chat-store] setMessages', {
+          conversationId,
+          ids: result.map((r) => ({ id: r.id, hasContent: r.content !== undefined })),
+        })
+      } catch {}
+
       return {
         messages: { ...state.messages, [conversationId]: result },
       }
@@ -167,6 +175,9 @@ export const useChatStore = create<ChatState>((set) => ({
             ...message,
             content: temp.content !== undefined ? temp.content : message.content,
           }
+          try {
+            console.debug('[chat-store] addMessage replaced temp', { conversationId, tempId: temp.id, realId: message.id, hasContent: updated[tempIndex].content !== undefined })
+          } catch {}
           return { messages: { ...state.messages, [conversationId]: updated } }
         }
       }
@@ -181,6 +192,9 @@ export const useChatStore = create<ChatState>((set) => ({
         ...message,
         content: message.content === message.encryptedContent ? undefined : message.content,
       }
+      try {
+        console.debug('[chat-store] addMessage appended', { conversationId, id: sanitized.id, isTemp: sanitized.id < 0, hasContent: sanitized.content !== undefined })
+      } catch {}
 
       return {
         messages: {
@@ -193,27 +207,33 @@ export const useChatStore = create<ChatState>((set) => ({
   updateMessage: (conversationId, messageId, updates) =>
     set((state) => {
       const existingMessages = state.messages[conversationId] || []
+      const updatedMessages = existingMessages.map((m) => {
+        if (m.id !== messageId) return m
+
+        // If updates contains content undefined, preserve existing content
+        const updatesClone = { ...updates } as Partial<Message>
+        if (updatesClone.content === undefined && m.content !== undefined) {
+          // do not overwrite existing content
+          delete (updatesClone as any).content
+        }
+
+        // If attempting to set content but we already have decrypted content, skip overwriting it
+        if (updatesClone.content !== undefined && m.content !== undefined) {
+          const { content, ...rest } = updatesClone as Partial<Message>
+          const merged = { ...m, ...rest }
+          try { console.debug('[chat-store] updateMessage skip content overwrite', { conversationId, messageId }) } catch {}
+          return merged
+        }
+
+        const merged = { ...m, ...updatesClone }
+        try { console.debug('[chat-store] updateMessage applied', { conversationId, messageId, hasContent: merged.content !== undefined }) } catch {}
+        return merged
+      })
+
       return {
         messages: {
           ...state.messages,
-          [conversationId]: existingMessages.map((m) => {
-            if (m.id !== messageId) return m
-
-            // If updates contains content undefined, preserve existing content
-            const updatesClone = { ...updates } as Partial<Message>
-            if (updatesClone.content === undefined && m.content !== undefined) {
-              // do not overwrite existing content
-              delete (updatesClone as any).content
-            }
-
-            // If attempting to set content but we already have decrypted content, skip overwriting it
-            if (updatesClone.content !== undefined && m.content !== undefined) {
-              const { content, ...rest } = updatesClone as Partial<Message>
-              return { ...m, ...rest }
-            }
-
-            return { ...m, ...updatesClone }
-          }),
+          [conversationId]: updatedMessages,
         },
       }
     }),
@@ -285,6 +305,7 @@ export const useChatStore = create<ChatState>((set) => ({
       
       if (tempIndex === -1) {
         // Temp message not found, just add the real one
+        try { console.debug('[chat-store] replaceTempMessage: temp not found, appending real', { conversationId, realId: realMessage.id }) } catch {}
         return {
           messages: {
             ...state.messages,
@@ -302,6 +323,7 @@ export const useChatStore = create<ChatState>((set) => ({
       
       const updated = [...existingMessages]
       updated[tempIndex] = merged
+      try { console.debug('[chat-store] replaceTempMessage replaced', { conversationId, tempId, realId: merged.id, hasContent: merged.content !== undefined }) } catch {}
       
       return {
         messages: {

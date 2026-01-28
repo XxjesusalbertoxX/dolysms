@@ -140,6 +140,7 @@ export function useSocket() {
         if (data.senderId !== user.id) {
           // mark as decrypting so batch decrypt will skip
           startDecrypting(data.id)
+          console.debug('[socket] decrypting incoming message', { id: data.id, conversationId: data.conversationId })
           content = await decryptMessage(
             data.encryptedContent,
             data.encryptedKey,
@@ -152,6 +153,7 @@ export function useSocket() {
             messageId: data.id,
             conversationId: data.conversationId,
           })
+          console.debug('[socket] decrypted incoming message', { id: data.id })
         } else {
           // For messages we sent without optimistic update
           content = undefined
