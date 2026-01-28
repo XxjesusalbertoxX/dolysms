@@ -6,7 +6,7 @@ import { encryptMessage, decryptMessage } from '@/lib/crypto'
 import type { Message } from '@/types'
 
 export function useEncryption() {
-  const { privateKey, activeConversation, messages, updateMessage } = useChatStore()
+  const { privateKey, activeConversation, messages, updateMessage, decryptingIds, startDecrypting, finishDecrypting } = useChatStore()
 
   // Encrypt a message for the active conversation
   const encrypt = useCallback(
@@ -62,6 +62,9 @@ export function useEncryption() {
         // Skip if already decrypted or if we sent it (we don't store our own plaintext)
         if (message.content !== undefined) continue
 
+        // Skip if already being decrypted
+        if (decryptingIds.has(message.id)) continue
+
         // Only decrypt messages we received
         if (message.senderId === userId) {
           // For our own messages, we can't decrypt them (encrypted with recipient's key)
@@ -70,6 +73,8 @@ export function useEncryption() {
         }
 
         try {
+          startDecrypting(message.id)
+          
           // Decrypt and update only if still undisclosed
           const content = await decryptMessage(
             message.encryptedContent,
@@ -83,10 +88,12 @@ export function useEncryption() {
         } catch (error) {
           console.error(`Failed to decrypt message ${message.id}:`, error)
           updateMessage(conversationId, message.id, { content: '[Unable to decrypt]' })
+        } finally {
+          finishDecrypting(message.id)
         }
       }
     },
-    [privateKey, messages, updateMessage]
+    [privateKey, messages, updateMessage, decryptingIds, startDecrypting, finishDecrypting]
   )
 
   return {

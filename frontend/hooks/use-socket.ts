@@ -9,7 +9,7 @@ import type { Message } from '@/types'
 type ConnectionState = 'disconnected' | 'connecting' | 'connected'
 
 export function useSocket() {
-  const { token, privateKey, user, addMessage, updateMessageStatus, setUserOnline, setUserTyping } =
+  const { token, privateKey, user, addMessage, updateMessageStatus, setUserOnline, setUserTyping, replaceTempMessage, messages } =
     useChatStore()
   const socketRef = useRef<TypedSocket | null>(null)
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected')
@@ -82,6 +82,36 @@ export function useSocket() {
       status: 'sent' | 'delivered' | 'read'
       createdAt: string
     }) => {
+      // Check if this is a response to our optimistic message
+      if (data.senderId === user.id) {
+        // Find temp message by matching senderId and approximate time
+        const conversationMessages = messages[data.conversationId] || []
+        const tempMessage = conversationMessages.find(
+          (m) => m.id < 0 && m.senderId === user.id && 
+          Math.abs(new Date(m.createdAt).getTime() - new Date(data.createdAt).getTime()) < 5000
+        )
+
+        if (tempMessage) {
+          // Replace temp message with real one, preserving plaintext content
+          const realMessage: Message = {
+            id: data.id,
+            conversationId: data.conversationId,
+            senderId: data.senderId,
+            encryptedContent: data.encryptedContent,
+            encryptedKey: data.encryptedKey,
+            iv: data.iv,
+            status: data.status,
+            createdAt: data.createdAt,
+            deliveredAt: null,
+            readAt: null,
+            content: tempMessage.content, // Preserve plaintext
+          }
+          
+          replaceTempMessage(data.conversationId, tempMessage.id, realMessage)
+          return
+        }
+      }
+
       // Decrypt message before adding to store to avoid rendering ciphertext
       let content: string | undefined
 
@@ -100,8 +130,7 @@ export function useSocket() {
             conversationId: data.conversationId,
           })
         } else {
-          // For messages we sent, we don't have the plaintext here. Leave content undefined.
-          // The sending flow should optimistically add the plaintext locally.
+          // For messages we sent without optimistic update
           content = undefined
         }
       } catch (error) {
@@ -156,7 +185,7 @@ export function useSocket() {
       socket.off('user:online', handleUserOnline)
       socket.off('user:typing', handleUserTyping)
     }
-  }, [privateKey, user, addMessage, updateMessageStatus, setUserOnline, setUserTyping])
+  }, [privateKey, user, addMessage, updateMessageStatus, setUserOnline, setUserTyping, replaceTempMessage, messages])
 
   // Send message
   const sendMessage = useCallback(

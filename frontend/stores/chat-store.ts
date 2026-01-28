@@ -20,6 +20,9 @@ interface ChatState {
   // Typing indicators (keyed by conversationId)
   typingUsers: Record<number, number[]>
 
+  // Decryption guard (message ids currently being decrypted)
+  decryptingIds: Set<number>
+
   // Loading states
   isLoading: boolean
   isLoadingMessages: boolean
@@ -36,6 +39,10 @@ interface ChatState {
   addMessage: (conversationId: number, message: Message) => void
   updateMessage: (conversationId: number, messageId: number, updates: Partial<Message>) => void
   updateMessageStatus: (conversationId: number, messageId: number, status: Message['status']) => void
+  replaceTempMessage: (conversationId: number, tempId: number, realMessage: Message) => void
+
+  startDecrypting: (messageId: number) => void
+  finishDecrypting: (messageId: number) => void
 
   setUserOnline: (userId: number, isOnline: boolean) => void
   setUserTyping: (conversationId: number, userId: number, isTyping: boolean) => void
@@ -56,6 +63,7 @@ const initialState = {
   messages: {},
   onlineUsers: new Set<number>(),
   typingUsers: {},
+  decryptingIds: new Set<number>(),
   isLoading: false,
   isLoadingMessages: false,
 }
@@ -88,9 +96,19 @@ export const useChatStore = create<ChatState>((set) => ({
     })),
 
   setMessages: (conversationId, messages) =>
-    set((state) => ({
-      messages: { ...state.messages, [conversationId]: messages },
-    })),
+    set((state) => {
+      // Sanitize messages: ensure content is undefined if it equals encryptedContent
+      // or if it's not a valid decrypted string
+      const sanitized = messages.map((m) => {
+        if (m.content !== undefined && m.content === m.encryptedContent) {
+          return { ...m, content: undefined }
+        }
+        return { ...m, content: undefined } // Always reset content on fresh fetch
+      })
+      return {
+        messages: { ...state.messages, [conversationId]: sanitized },
+      }
+    }),
 
   addMessage: (conversationId, message) =>
     set((state) => {
@@ -99,10 +117,17 @@ export const useChatStore = create<ChatState>((set) => ({
       if (existingMessages.some((m) => m.id === message.id)) {
         return state
       }
+      
+      // Sanitize: never store ciphertext as content
+      const sanitized = {
+        ...message,
+        content: message.content === message.encryptedContent ? undefined : message.content,
+      }
+      
       return {
         messages: {
           ...state.messages,
-          [conversationId]: [...existingMessages, message],
+          [conversationId]: [...existingMessages, sanitized],
         },
       }
     }),
@@ -186,6 +211,53 @@ export const useChatStore = create<ChatState>((set) => ({
       return {
         typingUsers: { ...state.typingUsers, [conversationId]: newTyping },
       }
+    }),
+
+  replaceTempMessage: (conversationId, tempId, realMessage) =>
+    set((state) => {
+      const existingMessages = state.messages[conversationId] || []
+      const tempIndex = existingMessages.findIndex((m) => m.id === tempId)
+      
+      if (tempIndex === -1) {
+        // Temp message not found, just add the real one
+        return {
+          messages: {
+            ...state.messages,
+            [conversationId]: [...existingMessages, realMessage],
+          },
+        }
+      }
+      
+      const tempMessage = existingMessages[tempIndex]
+      // Preserve the decrypted content from temp message if it exists
+      const merged = {
+        ...realMessage,
+        content: tempMessage.content !== undefined ? tempMessage.content : realMessage.content,
+      }
+      
+      const updated = [...existingMessages]
+      updated[tempIndex] = merged
+      
+      return {
+        messages: {
+          ...state.messages,
+          [conversationId]: updated,
+        },
+      }
+    }),
+
+  startDecrypting: (messageId) =>
+    set((state) => {
+      const newSet = new Set(state.decryptingIds)
+      newSet.add(messageId)
+      return { decryptingIds: newSet }
+    }),
+
+  finishDecrypting: (messageId) =>
+    set((state) => {
+      const newSet = new Set(state.decryptingIds)
+      newSet.delete(messageId)
+      return { decryptingIds: newSet }
     }),
 
   setLoading: (isLoading) => set({ isLoading }),

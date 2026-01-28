@@ -8,7 +8,7 @@ import { useSocket } from '@/hooks/use-socket'
 import { useEncryption } from '@/hooks/use-encryption'
 
 export function MessageInput() {
-  const { activeConversation, user } = useChatStore()
+  const { activeConversation, user, addMessage } = useChatStore()
   const { sendMessage, startTyping, stopTyping } = useSocket()
   const { encrypt } = useEncryption()
   
@@ -84,6 +84,25 @@ export function MessageInput() {
         setMessage(messageText) // Restore message
         return
       }
+
+      // Create optimistic message with temporary negative ID
+      const tempId = -Date.now()
+      const optimisticMessage = {
+        id: tempId,
+        conversationId: activeConversation.id,
+        senderId: user.id,
+        encryptedContent: encrypted.encryptedContent,
+        encryptedKey: encrypted.encryptedKey,
+        iv: encrypted.iv,
+        status: 'sent' as const,
+        createdAt: new Date().toISOString(),
+        deliveredAt: null,
+        readAt: null,
+        content: messageText, // Store plaintext for immediate display
+      }
+
+      // Add optimistic message to store
+      addMessage(activeConversation.id, optimisticMessage)
 
       // Send via socket
       sendMessage({
