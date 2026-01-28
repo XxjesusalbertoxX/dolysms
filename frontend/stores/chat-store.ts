@@ -97,16 +97,57 @@ export const useChatStore = create<ChatState>((set) => ({
 
   setMessages: (conversationId, messages) =>
     set((state) => {
-      // Sanitize messages: ensure content is undefined if it equals encryptedContent
-      // or if it's not a valid decrypted string
-      const sanitized = messages.map((m) => {
-        if (m.content !== undefined && m.content === m.encryptedContent) {
-          return { ...m, content: undefined }
+      const existing = state.messages[conversationId] || []
+
+      // Build a map of existing messages by id for quick lookup
+      const existingById = new Map<number, Message>()
+      for (const em of existing) existingById.set(Number(em.id), em)
+
+      // Also keep track of temp messages (negative ids) to reconcile
+      // Map temporary messages by encryptedContent for reliable reconciliation
+      const tempByEncrypted: Map<string, Message> = new Map()
+      for (const em of existing) {
+        if (Number(em.id) < 0 && em.encryptedContent) {
+          tempByEncrypted.set(String(em.encryptedContent), em)
         }
-        return { ...m, content: undefined } // Always reset content on fresh fetch
-      })
+      }
+
+      const result: Message[] = []
+
+      for (const m of messages) {
+        // If we already have this message (by id), preserve decrypted content
+        const incomingId = Number(m.id)
+        if (existingById.has(incomingId)) {
+          const existingMsg = existingById.get(incomingId) as Message
+          result.push({ ...m, content: existingMsg.content })
+          continue
+        }
+
+        // Try to find a temp message to reconcile (match by encryptedContent)
+        const temp = m.encryptedContent ? tempByEncrypted.get(String(m.encryptedContent)) : undefined
+        if (temp) {
+          // Preserve plaintext from temp and replace with real id
+          result.push({ ...m, content: temp.content })
+          continue
+        }
+
+        // Otherwise, sanitize: don't expose ciphertext in content
+        result.push({ ...m, content: undefined })
+      }
+
+      // Include any existing messages that were not present in the incoming list (usually new realtime msgs)
+      const incomingIds = new Set(result.map((r) => r.id))
+      for (const em of existing) {
+        if (!incomingIds.has(em.id)) {
+          result.push(em)
+        }
+      }
+
+      // Sort by createdAt ascending
+      result.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+
       return {
-        messages: { ...state.messages, [conversationId]: sanitized },
+        messages: { ...state.messages, [conversationId]: result },
       }
     }),
 
