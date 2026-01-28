@@ -154,17 +154,34 @@ export const useChatStore = create<ChatState>((set) => ({
   addMessage: (conversationId, message) =>
     set((state) => {
       const existingMessages = state.messages[conversationId] || []
+      // If a temp message exists with same encryptedContent, replace it instead of appending
+      if (message.encryptedContent) {
+        const tempIndex = existingMessages.findIndex(
+          (m) => m.id < 0 && m.encryptedContent === message.encryptedContent
+        )
+        if (tempIndex !== -1) {
+          const updated = [...existingMessages]
+          // Preserve any plaintext from temp message
+          const temp = updated[tempIndex]
+          updated[tempIndex] = {
+            ...message,
+            content: temp.content !== undefined ? temp.content : message.content,
+          }
+          return { messages: { ...state.messages, [conversationId]: updated } }
+        }
+      }
+
       // Check if message already exists (avoid duplicates)
       if (existingMessages.some((m) => m.id === message.id)) {
         return state
       }
-      
+
       // Sanitize: never store ciphertext as content
       const sanitized = {
         ...message,
         content: message.content === message.encryptedContent ? undefined : message.content,
       }
-      
+
       return {
         messages: {
           ...state.messages,
@@ -182,13 +199,20 @@ export const useChatStore = create<ChatState>((set) => ({
           [conversationId]: existingMessages.map((m) => {
             if (m.id !== messageId) return m
 
+            // If updates contains content undefined, preserve existing content
+            const updatesClone = { ...updates } as Partial<Message>
+            if (updatesClone.content === undefined && m.content !== undefined) {
+              // do not overwrite existing content
+              delete (updatesClone as any).content
+            }
+
             // If attempting to set content but we already have decrypted content, skip overwriting it
-            if (updates.content !== undefined && m.content !== undefined) {
-              const { content, ...rest } = updates as Partial<Message>
+            if (updatesClone.content !== undefined && m.content !== undefined) {
+              const { content, ...rest } = updatesClone as Partial<Message>
               return { ...m, ...rest }
             }
 
-            return { ...m, ...updates }
+            return { ...m, ...updatesClone }
           }),
         },
       }
