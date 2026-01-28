@@ -9,7 +9,7 @@ import type { Message } from '@/types'
 type ConnectionState = 'disconnected' | 'connecting' | 'connected'
 
 export function useSocket() {
-  const { token, privateKey, user, addMessage, updateMessageStatus, setUserOnline, setUserTyping, replaceTempMessage, messages } =
+  const { token, privateKey, user, addMessage, updateMessageStatus, setUserOnline, setUserTyping, replaceTempMessage, messages, startDecrypting, finishDecrypting, updateMessage } =
     useChatStore()
   const socketRef = useRef<TypedSocket | null>(null)
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected')
@@ -138,6 +138,8 @@ export function useSocket() {
 
       try {
         if (data.senderId !== user.id) {
+          // mark as decrypting so batch decrypt will skip
+          startDecrypting(data.id)
           content = await decryptMessage(
             data.encryptedContent,
             data.encryptedKey,
@@ -157,6 +159,8 @@ export function useSocket() {
       } catch (error) {
         console.error('Failed to decrypt message:', error)
         content = '[Unable to decrypt]'
+      } finally {
+        finishDecrypting(data.id)
       }
 
       const message: Message = {
@@ -173,7 +177,21 @@ export function useSocket() {
         content,
       }
 
-      addMessage(data.conversationId, message)
+      // If a message with this id already exists (from fetch), update it instead of adding
+      const existing = messages[data.conversationId] || []
+      const found = existing.find((m) => m.id === data.id)
+      if (found) {
+        updateMessage(data.conversationId, data.id, {
+          encryptedContent: data.encryptedContent,
+          encryptedKey: data.encryptedKey,
+          iv: data.iv,
+          status: data.status,
+          createdAt: data.createdAt,
+          content,
+        })
+      } else {
+        addMessage(data.conversationId, message)
+      }
     }
 
     // Handle message status updates
