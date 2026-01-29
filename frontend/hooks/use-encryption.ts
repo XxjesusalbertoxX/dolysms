@@ -6,7 +6,10 @@ import { encryptMessage, decryptMessage } from '@/lib/crypto'
 import type { Message } from '@/types'
 
 export function useEncryption() {
-  const { privateKey, activeConversation, messages, updateMessage, decryptingIds, startDecrypting, finishDecrypting } = useChatStore()
+  const { privateKey, activeConversation, updateMessage, startDecrypting, finishDecrypting } = useChatStore()
+  
+  // Helper to get fresh state without causing re-renders
+  const getState = useCallback(() => useChatStore.getState(), [])
 
   // Encrypt a message for the active conversation
   const encrypt = useCallback(
@@ -55,8 +58,10 @@ export function useEncryption() {
     async (conversationId: number) => {
       if (!privateKey) return
 
+      // Get fresh state to avoid stale closures and prevent dependency cycles
+      const { messages, decryptingIds, user } = getState()
       const conversationMessages = messages[conversationId] || []
-      const userId = useChatStore.getState().user?.id
+      const userId = user?.id
 
       for (const message of conversationMessages) {
         // Skip if already decrypted or if we sent it (we don't store our own plaintext)
@@ -95,7 +100,7 @@ export function useEncryption() {
         }
       }
     },
-    [privateKey, messages, updateMessage, decryptingIds, startDecrypting, finishDecrypting]
+    [privateKey, updateMessage, startDecrypting, finishDecrypting, getState]
   )
 
   return {

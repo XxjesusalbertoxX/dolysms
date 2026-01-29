@@ -19,6 +19,8 @@ export function ChatWindow() {
   const { decryptConversationMessages } = useEncryption()
   const scrollRef = useRef<HTMLDivElement>(null)
   const prevMessagesLengthRef = useRef(0)
+  // Track which conversation we've already processed to avoid duplicate calls
+  const processedConversationRef = useRef<number | null>(null)
 
   const conversationMessages = activeConversation ? messages[activeConversation.id] || [] : []
 
@@ -31,12 +33,23 @@ export function ChatWindow() {
   }, [conversationMessages.length])
 
   // Mark as read and decrypt when conversation opens
+  // Only run when activeConversation.id changes, not on every re-render
   useEffect(() => {
-    if (activeConversation) {
-      markAsRead(activeConversation.id)
-      decryptConversationMessages(activeConversation.id)
+    const convId = activeConversation?.id
+    if (!convId) {
+      processedConversationRef.current = null
+      return
     }
-  }, [activeConversation, markAsRead, decryptConversationMessages])
+    
+    // Skip if we already processed this conversation
+    if (processedConversationRef.current === convId) {
+      return
+    }
+    
+    processedConversationRef.current = convId
+    markAsRead(convId)
+    decryptConversationMessages(convId)
+  }, [activeConversation?.id, markAsRead, decryptConversationMessages])
 
   const getInitials = (name: string | null, email: string) => {
     if (name) {

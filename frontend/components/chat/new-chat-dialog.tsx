@@ -59,15 +59,16 @@ export function NewChatDialog({ open, onOpenChange }: NewChatDialogProps) {
     }
   }, [debouncedSearch, searchUsers])
 
-  // Handle search input change
+  // Handle search input change - only set the query, debounced effect handles the search
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value
     setSearchQuery(value)
-    if (value.length >= 2) {
-      searchUsers(value)
-    } else {
+    // Clear results immediately if query is too short (better UX)
+    if (value.length < 2) {
       setSearchResults([])
     }
+    // Note: Actual search is handled by the useEffect with debouncedSearch
+    // to prevent duplicate API calls
   }
 
   // Start conversation with user

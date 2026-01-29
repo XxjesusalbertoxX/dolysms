@@ -9,10 +9,14 @@ import type { Message } from '@/types'
 type ConnectionState = 'disconnected' | 'connecting' | 'connected'
 
 export function useSocket() {
-  const { token, privateKey, user, addMessage, updateMessageStatus, setUserOnline, setUserTyping, replaceTempMessage, messages, startDecrypting, finishDecrypting, updateMessage } =
+  const { token, privateKey, user, addMessage, updateMessageStatus, setUserOnline, setUserTyping, replaceTempMessage, startDecrypting, finishDecrypting, updateMessage } =
     useChatStore()
   const socketRef = useRef<TypedSocket | null>(null)
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected')
+  
+  // Use ref for messages to avoid re-running effect on every message change
+  // This prevents the infinite loop of listener re-registration
+  const getMessages = useCallback(() => useChatStore.getState().messages, [])
 
   // Derive isConnected from connectionState
   const isConnected = useMemo(() => connectionState === 'connected', [connectionState])
@@ -82,10 +86,13 @@ export function useSocket() {
       status: 'sent' | 'delivered' | 'read'
       createdAt: string
     }) => {
+      // Get fresh messages from store (using getState to avoid stale closure)
+      const currentMessages = getMessages()
+      
       // Check if this is a response to our optimistic message
       if (data.senderId === user.id) {
         // Prefer matching temp message by encryptedContent (more reliable than timestamp)
-        const conversationMessages = messages[data.conversationId] || []
+        const conversationMessages = currentMessages[data.conversationId] || []
         const tempMessage = conversationMessages.find(
           (m) => m.id < 0 && m.senderId === user.id && m.encryptedContent === data.encryptedContent
         )
@@ -179,8 +186,9 @@ export function useSocket() {
         content,
       }
 
-      // If a message with this id already exists (from fetch), update it instead of adding
-      const existing = messages[data.conversationId] || []
+      // Get fresh messages again to check for existing (in case it changed during decrypt)
+      const freshMessages = getMessages()
+      const existing = freshMessages[data.conversationId] || []
       const found = existing.find((m) => m.id === data.id)
       if (found) {
         updateMessage(data.conversationId, data.id, {
@@ -226,7 +234,9 @@ export function useSocket() {
       socket.off('user:online', handleUserOnline)
       socket.off('user:typing', handleUserTyping)
     }
-  }, [privateKey, user, addMessage, updateMessageStatus, setUserOnline, setUserTyping, replaceTempMessage, messages])
+    // Note: getMessages is stable (uses getState), so removing 'messages' from deps
+    // prevents infinite re-registration of listeners
+  }, [privateKey, user, addMessage, updateMessageStatus, setUserOnline, setUserTyping, replaceTempMessage, startDecrypting, finishDecrypting, updateMessage, getMessages])
 
   // Send message
   const sendMessage = useCallback(
