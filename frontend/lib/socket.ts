@@ -43,7 +43,8 @@ export interface ServerToClientEvents {
 
 export type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 
-const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:3333'
+// Prefer a dedicated socket URL if provided (must be https when served via Cloudflare Tunnel)
+const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:3333'
 
 let socket: TypedSocket | null = null
 
@@ -58,10 +59,10 @@ export function connectSocket(token: string): TypedSocket {
 
   try {
     const masked = token?.slice ? `${token.slice(0, 6)}...` : String(typeof token)
-    console.debug('Connecting socket to', BACKEND_URL, 'with token', masked)
+    console.debug('Connecting socket to', SOCKET_URL, 'with token', masked)
   } catch {}
 
-  socket = io(BACKEND_URL, {
+  socket = io(SOCKET_URL, {
     auth: { token },
     transports: ['websocket', 'polling'],
     reconnection: true,

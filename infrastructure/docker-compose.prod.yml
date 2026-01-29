@@ -43,6 +43,8 @@ services:
         condition: service_healthy
     ports:
       - "${BACKEND_PORT:-3333}:3333"
+      # Expose same backend container for socket connections on a dedicated host port
+      - "${SOCKET_PORT:-3333}:3333"
     networks:
       - dolysms-network-prod
     restart: always
@@ -54,11 +56,13 @@ services:
       args:
         # Build-time args for Next.js (NEXT_PUBLIC_* must be set at build time)
         NEXT_PUBLIC_BACKEND_URL: ${NEXT_PUBLIC_BACKEND_URL:-https://wats.luzna.art}
+        NEXT_PUBLIC_SOCKET_URL: ${NEXT_PUBLIC_SOCKET_URL:-https://waso.luzna.art}
     container_name: dolysms-frontend-prod
     environment:
       NODE_ENV: production
       # Runtime environment variables
       NEXT_PUBLIC_BACKEND_URL: ${NEXT_PUBLIC_BACKEND_URL:-https://wats.luzna.art}
+      NEXT_PUBLIC_SOCKET_URL: ${NEXT_PUBLIC_SOCKET_URL:-https://waso.luzna.art}
       BACKEND_INTERNAL_URL: http://backend:3333
       ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:?ENCRYPTION_MASTER_KEY is required}
     depends_on:

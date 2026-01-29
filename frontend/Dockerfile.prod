@@ -16,6 +16,8 @@ COPY . .
 # Build arguments for NEXT_PUBLIC_* variables (must be set at build time)
 ARG NEXT_PUBLIC_BACKEND_URL=https://wats.luzna.art
 ENV NEXT_PUBLIC_BACKEND_URL=$NEXT_PUBLIC_BACKEND_URL
+ARG NEXT_PUBLIC_SOCKET_URL=https://waso.luzna.art
+ENV NEXT_PUBLIC_SOCKET_URL=$NEXT_PUBLIC_SOCKET_URL
 
 # Set environment variables for build
 ENV NEXT_TELEMETRY_DISABLED=1
