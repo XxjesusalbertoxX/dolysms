@@ -1,0 +1,78 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dolysms-postgres-prod
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dolysms}
+      POSTGRES_USER: ${POSTGRES_USER:-dolysms}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - postgres_data_prod:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    # No ports exposed externally - only accessible within docker network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dolysms} -d ${POSTGRES_DB:-dolysms}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - dolysms-network-prod
+    restart: always
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: dolysms-backend-prod
+    environment:
+      TZ: UTC
+      PORT: 3333
+      HOST: 0.0.0.0
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      APP_KEY: ${APP_KEY:?APP_KEY is required}
+      NODE_ENV: production
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-dolysms}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      DB_DATABASE: ${POSTGRES_DB:-dolysms}
+      # FRONTEND_URL for reference (CORS is permissive, but useful for logging)
+      FRONTEND_URL: ${FRONTEND_URL:-https://wasa.luzna.art}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${BACKEND_PORT:-3333}:3333"
+    networks:
+      - dolysms-network-prod
+    restart: always
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile.prod
+      args:
+        # Build-time args for Next.js (NEXT_PUBLIC_* must be set at build time)
+        NEXT_PUBLIC_BACKEND_URL: ${NEXT_PUBLIC_BACKEND_URL:-https://wats.luzna.art}
+    container_name: dolysms-frontend-prod
+    environment:
+      NODE_ENV: production
+      # Runtime environment variables
+      NEXT_PUBLIC_BACKEND_URL: ${NEXT_PUBLIC_BACKEND_URL:-https://wats.luzna.art}
+      BACKEND_INTERNAL_URL: http://backend:3333
+      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:?ENCRYPTION_MASTER_KEY is required}
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    networks:
+      - dolysms-network-prod
+    restart: always
+
+volumes:
+  postgres_data_prod:
+    driver: local
+
+networks:
+  dolysms-network-prod:
+    driver: bridge

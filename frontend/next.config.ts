@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Enable standalone output for self-hosted production deployment
+  output: 'standalone',
   // Allow WebSocket connections for Socket.IO
   async headers() {
     return [
